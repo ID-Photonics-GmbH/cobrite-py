@@ -81,10 +81,12 @@ class CoBriteError(RuntimeError):
 
 # logging
 logger = logging.getLogger("cobrite")
-logger.setLevel(logging.WARNING)
+# defaults to WARNING
 
+# Fallback console output for programs without a logging setup. Silent as soon as the root logger has a handler:
+# then the application decides what is shown. No levels are set, so the application's levels apply.
 _ch = logging.StreamHandler()
-_ch.setLevel(logger.level)
+# no need to setLevel the default level
 
 _formatter = logging.Formatter(
     "{asctime:15s} | {levelname:4.4s} | {filename:>20s}:{lineno:<5d} | {name:<15.15s} | {message}",
@@ -92,6 +94,7 @@ _formatter = logging.Formatter(
 )
 
 _ch.setFormatter(_formatter)
+_ch.addFilter(lambda record: not logging.getLogger().handlers)
 logger.addHandler(_ch)
 
 

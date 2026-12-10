@@ -245,7 +245,9 @@ cb.manual()          # open the CoBrite manual in the browser
 
 ## Logging
 
-Uses the standard `logging` module under the `cobrite` logger at `WARNING` level by default. To see raw SCPI traffic:
+Logs go to the standard `logging` logger `cobrite`. If your application configures logging, that
+configuration decides what is shown; otherwise the library prints to the console itself (`WARNING` and above).
+To see raw SCPI traffic:
 
 ```python
 import logging
