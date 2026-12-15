@@ -36,7 +36,7 @@ cb.close()
 CoBrite(
     address="cobrite.local",  # hostname or IP
     port=2000,
-    timeout=10,               # seconds; must exceed laser tuning time
+    timeout=30,               # seconds; must exceed laser tuning time
     max_retries=3,            # parse retries per response
     open=False,               # True to call open() immediately
 )

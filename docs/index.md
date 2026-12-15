@@ -36,7 +36,7 @@ cb.close()
 CoBrite(
     address="cobrite.local",  # hostname or IP
     tcp_port=2000,
-    timeout=10,               # seconds; must exceed laser tuning time
+    timeout=30,               # seconds; must exceed laser tuning time
     max_retries=3,            # parse retries per response
     open=False,               # True to call open() immediately
 )
@@ -46,7 +46,7 @@ CoBrite(
 |-----------|------|---------|-------------|
 | `address` | `str` | `"cobrite.local"` | Hostname or IP address of the unit. |
 | `tcp_port` | `int` | `2000` | TCP port exposed by the unit. |
-| `timeout` | `int` | `10` | Socket timeout in seconds. Must exceed the longest laser tuning time (typically 10–30 s). |
+| `timeout` | `int` | `30` | Socket timeout in seconds. Must exceed the longest laser tuning time (typically 10–30 s). |
 | `max_retries` | `int` | `3` | Retries on a malformed response before raising `RuntimeError`. |
 | `open` | `bool` | `False` | Call `open()` immediately after construction. |
 

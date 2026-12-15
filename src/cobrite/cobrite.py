@@ -134,11 +134,12 @@ class Transport(Protocol):
 class _VisaTransport:  # pragma: no cover
     """PyVISA adapter satisfying the Transport Protocol."""
 
-    def __init__(self, inst: Any) -> None:
+    def __init__(self, inst: Any, delay: float = 0.0) -> None:
         self._inst: Any = inst
+        self.delay: float = delay
 
     def query(self, command: str) -> str:
-        return self._inst.query(command, delay=0.2).strip()
+        return self._inst.query(command, delay=self.delay).strip()
 
     def close(self) -> None:
         self._inst.close()
@@ -845,9 +846,11 @@ class CoBrite:
         self,
         address: str = "cobrite.local",
         tcp_port: int = 2000,
-        timeout: int = 10,
+        timeout: int = 30,
         max_retries: int = 3,
         open: bool = False,  # noqa: A002
+        query_delay: float = 0.0,
+        poll_interval: float = 0.1,
         _transport: Transport | None = None,
     ):
         """Create a CoBrite driver instance.
@@ -860,6 +863,11 @@ class CoBrite:
             max_retries: How many times to retry a command when the device
                 returns an unparsable response before raising `RuntimeError`.
             open: When `True`, call `open()` immediately after construction.
+            query_delay: Seconds PyVISA waits between writing a command and
+                reading the response (default 0).  Raise it if the device
+                needs time before it responds.
+            poll_interval: Seconds `wait()` sleeps between `BUSY?` polls
+                (default 0.1).
             _transport: **For testing only.** Inject a custom `Transport`
                 instead of opening a real PyVISA connection.  When set,
                 `open()` skips hostname resolution and PyVISA entirely.
@@ -878,6 +886,8 @@ class CoBrite:
         self.tcp_port: int = tcp_port
         self.timeout: int = timeout
         self.max_retries: int = max_retries
+        self._query_delay: float = query_delay
+        self.poll_interval: float = poll_interval
         self._layout: dict[int, dict[int, dict[int, str]]] = {}
         self._connected: bool = False
         self._transport: Transport | None = None
@@ -886,6 +896,21 @@ class CoBrite:
         self._active_port: LaserPort | None = None
         if open:
             self.open()
+
+    @property
+    def query_delay(self) -> float:
+        """Seconds PyVISA waits between writing a command and reading the response.
+
+        Can be changed at any time, including while connected; the new value
+        applies to the next query.  Has no effect on injected test transports.
+        """
+        return self._query_delay
+
+    @query_delay.setter
+    def query_delay(self, value: float) -> None:
+        self._query_delay = value
+        if isinstance(self._transport, _VisaTransport):  # pragma: no cover
+            self._transport.delay = value
 
     # -------------------------------------------------------------------------
     # Connection
@@ -918,7 +943,7 @@ class CoBrite:
                 write_termination=";",
                 timeout=self.timeout * 1000,
             )
-            self._transport = _VisaTransport(inst)
+            self._transport = _VisaTransport(inst, delay=self._query_delay)
         self._connected = True
         self.layout()
         self.init_interface()
@@ -1208,7 +1233,7 @@ class CoBrite:
             val = self._query_typed(cmd, ret_type)
             retval.append((c, s, d, val))
         if wait:
-            self.wait(chassis, slot, device)
+            self.busy_wait(chassis, slot, device)
         return tuple(retval)
 
     def _execute_get(
@@ -1236,8 +1261,10 @@ class CoBrite:
     def wait(self, chassis: int = 0, slot: int = 0, device: int = 0) -> None:
         """Poll `BUSY?` until all matched ports finish tuning.
 
-        Called automatically by set methods unless `wait=False` is passed.
-        For a server-side blocking wait without polling, use `busy_wait()`.
+        Set methods use the server-side `busy_wait()` instead, unless
+        `wait=False` is passed.  This client-side polling variant is kept for
+        cases where a blocking `BWAI` is undesirable (e.g. a short socket
+        timeout); the sleep between polls is `poll_interval`.
 
         Args:
             chassis: Chassis number, or `0` for all.
@@ -1251,7 +1278,7 @@ class CoBrite:
                 for c, s, d in ports
             ):
                 break
-            time.sleep(0.05)
+            time.sleep(self.poll_interval)
 
     # -------------------------------------------------------------------------
     # Active port
@@ -1299,7 +1326,7 @@ class CoBrite:
             slot: Slot number (must be non-zero).
             device: Device number (must be non-zero).
             wait: Default `wait` behaviour for all property setters on this port.
-                When `False`, setters return immediately without polling `BUSY?`.
+                When `False`, setters return immediately without waiting (`BWAI`).
 
         Returns:
             A `LaserPort` bound to this controller and the given CSD address.
@@ -1745,7 +1772,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until tuning completes.
+            wait: When `True`, block (`BWAI`) until tuning completes.
         """
         if state is _UNSET:
             warnings.warn(
@@ -1791,7 +1818,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until tuning completes.
+            wait: When `True`, block (`BWAI`) until tuning completes.
         """
         self._execute_set("wavelength", wavelength, chassis, slot, device, wait=wait)
 
@@ -1847,7 +1874,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until tuning completes.
+            wait: When `True`, block (`BWAI`) until tuning completes.
         """
         self._execute_set("frequency", frequency, chassis, slot, device, wait=wait)
 
@@ -1903,7 +1930,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until tuning completes.
+            wait: When `True`, block (`BWAI`) until tuning completes.
         """
         self._execute_set("power", power, chassis, slot, device, wait=wait)
 
@@ -1979,7 +2006,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until tuning completes.
+            wait: When `True`, block (`BWAI`) until tuning completes.
         """
         self._execute_set("offset", offset, chassis, slot, device, wait=wait)
 
@@ -2127,7 +2154,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until tuning completes.
+            wait: When `True`, block (`BWAI`) until tuning completes.
         """
         frequency, offset, power, state, dither = _unpack_config(
             frequency_or_config, offset, power, state, dither
@@ -2206,7 +2233,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until operation completes.
+            wait: When `True`, block (`BWAI`) until operation completes.
         """
         self._execute_set("dither", enable, chassis, slot, device, wait=wait)
 
@@ -2233,7 +2260,8 @@ class CoBrite:
 
         The device holds the TCP connection open until the laser finishes
         tuning, avoiding the round-trip overhead of client-side `BUSY?`
-        polling.  Prefer this over `wait()` for single-port workflows.
+        polling.  Set methods call this automatically unless `wait=False`
+        is passed.  The socket `timeout` must exceed the tuning time.
 
         Args:
             chassis: Chassis number, or `0` for all.
@@ -2549,7 +2577,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until operation completes.
+            wait: When `True`, block (`BWAI`) until operation completes.
         """
         self._execute_set("trigger_out_active", active, chassis, slot, device, wait=wait)
 
@@ -2611,7 +2639,7 @@ class CoBrite:
             chassis: Chassis number, or `0` for all.
             slot: Slot number, or `0` for all.
             device: Device number, or `0` for all.
-            wait: When `True`, poll `BUSY?` until operation completes.
+            wait: When `True`, block (`BWAI`) until operation completes.
         """
         frequency, offset, power, state, dither = _unpack_config(
             frequency_or_config, offset, power, state, dither

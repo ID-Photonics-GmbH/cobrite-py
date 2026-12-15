@@ -57,8 +57,15 @@ OPEN_MX = {
     "INTI": "OK",
 }
 
-BUSY_1x1x1 = {"BUSY? 1,1,1": "0"}
-BUSY_1x1x3 = {"BUSY? 1,1,1": "0", "BUSY? 1,1,2": "0", "BUSY? 1,1,3": "0"}
+BUSY_1x1x1 = {"BUSY? 1,1,1": "0", "BWAI 1,1,1": "OK"}
+BUSY_1x1x3 = {
+    "BUSY? 1,1,1": "0",
+    "BUSY? 1,1,2": "0",
+    "BUSY? 1,1,3": "0",
+    "BWAI 1,1,1": "OK",
+    "BWAI 1,1,2": "OK",
+    "BWAI 1,1,3": "OK",
+}
 
 AUTH = {"PASS IDP": "OK", "PASS?": "1", "PASS 0": "OK"}
 
